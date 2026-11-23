@@ -1,5 +1,5 @@
 # Order-to-Audit System: System Requirements Specification
-**Document Version:** 1.0.0 · **Date:** Nov 23, 2026 · **Phase:** Phase 0 (Analysis)
+**Document Version:** 1.1.0 · **Date:** Nov 23, 2026 · **Phase:** Phase 0 (Analysis)
 **Project:** Centre for Digital Infrastructure (CDI), NIT Tiruchirappalli — Winter Internship 2026
 **Author:** @Mohamed Mubassir S
 
@@ -66,7 +66,7 @@ The domain comprises seven logical clusters:
 - **`InvoiceLine`**: `id`, `invoiceId` (FK $\rightarrow$ Invoice), `packSizeId` (FK $\rightarrow$ ProductPackSize), `hsn` (string), `quantity` (numeric(12,3)), `unitPrice` (numeric(12,2)), `taxableValue` (numeric(12,2)), `gstRate` (numeric(5,2)), `cgstRate` (numeric(5,2)), `cgstAmount` (numeric(12,2)), `sgstRate` (numeric(5,2)), `sgstAmount` (numeric(12,2)), `igstRate` (numeric(5,2)), `igstAmount` (numeric(12,2)), `lineTotal` (numeric(12,2)).
 - **`DispatchRecord`**: `id`, `invoiceId` (FK $\rightarrow$ Invoice), `dispatchDate` (timestamp), `dispatchedBy` (FK $\rightarrow$ User), `notes` (nullable text).
 - **`Payment`**: `id`, `clientUuid` (unique client idempotency token), `customerId` (FK $\rightarrow$ Customer), `invoiceId` (FK $\rightarrow$ Invoice), `paymentDate` (date), `amount` (numeric(12,2)), `paymentMethod` (`CASH` | `NEFT_RTGS` | `UPI` | `CHEQUE`), `referenceNumber` (nullable string), `notes` (nullable text), `receivedBy` (FK $\rightarrow$ User), `createdAt`.
-- **`CreditNote`**: `id`, `creditNoteNumber` (unique, max 16 chars, e.g., "CRN/26-27/0001"), `invoiceId` (FK $\rightarrow$ Invoice), `reason` (text), `totalTaxable` (numeric(12,2)), `totalGst` (numeric(12,2)), `grandTotal` (numeric(12,2)), `reverseStock` (boolean), `createdAt`, `createdBy` (FK $\rightarrow$ User).
+- **`CreditNote`**: `id`, `creditNoteNumber` (unique, max 16 chars, e.g., "CRN/26-27/0001"), `invoiceId` (FK $\rightarrow$ Invoice), `reason` (text), `totalTaxable` (numeric(12,2)), `totalGst` (numeric(12,2)), `grandTotal` (numeric(12,2)), `reverseStock` (boolean, default true), `reasonForNoStockReversal` (nullable text, required if reverseStock is false), `createdAt`, `createdBy` (FK $\rightarrow$ User).
 - **`FiscalYearCounter`**: `id`, `financialYear` (string, e.g., "26-27"), `documentType` (`INVOICE` | `CREDIT_NOTE`), `currentSequence` (integer).
 
 ---
@@ -131,6 +131,7 @@ The domain comprises seven logical clusters:
 [Salesman Mobile] ──> Selects Customer & Qty ──> Idempotent Submit (STATUS: SUBMITTED)
                                                                  │
 [Admin Desk] ──> Verifies Qty & Stock Availability ────────────> Approves Order (STATUS: APPROVED)
+                 (Can adjust price/qty; resolves shortage)
                                                                  │
 [GST Invoicing] ──> Gapless FY Sequence ──> PDF Generated ────> STATUS: INVOICED
                                                                  │
@@ -143,20 +144,20 @@ The domain comprises seven logical clusters:
 #### Step 1: Mobile Order Placement (< 60 seconds)
 1. Salesman logs into mobile-optimized PWA.
 2. Selects assigned customer (recent customers surfaced first).
-3. Adjusts product quantities via quick steppers. Base selling price auto-populates from `ProductPackSize`.
+3. Adjusts product quantities via quick steppers. Base selling price auto-populates from `ProductPackSize` (read-only for salesman; salesman cannot edit prices).
 4. Client generates a unique UUID `clientUuid`.
 5. Submits order. Server verifies salesman assignment and checks idempotency:
    - If `clientUuid` already exists, returns existing order.
    - Otherwise, inserts `Order` with status `SUBMITTED`.
    - Inserts `AuditLog` entry.
 
-#### Step 2: Admin Order Verification
+#### Step 2: Admin Order Verification & Shortage Handling
 1. Admin opens incoming order review queue.
 2. System computes real-time finished-goods stock:
    $$\text{Available Stock} = \sum \text{StockMovement}_{\text{finished\_goods}}$$
 3. Display shows: Customer, Salesman, Ordered Quantity, Available Stock, Projected Stock, Shortage (if $\text{Available} < \text{Ordered}$).
 4. Admin actions:
-   - **Edit:** Adjust quantity or line price (audited).
+   - **Edit:** Adjust quantity or price (audited). In case of shortage (e.g. Distributor B ordering 120 packets with only 88 available), Admin reduces order quantity to available stock (88). No backorder or waitlist is maintained.
    - **Reject:** Sets status `REJECTED` with mandatory reason.
    - **Approve:** Sets status `APPROVED`. *(Stock is NOT reserved at approval).*
 
@@ -193,6 +194,16 @@ The domain comprises seven logical clusters:
 4. Inserts `Payment` row.
 5. Live customer outstanding and invoice balance decrease.
 6. Inserts `AuditLog` entry.
+
+#### Step 6: Invoice Cancellation & Credit Note
+1. A posted invoice is never modified or deleted.
+2. Admin cancels an invoice by raising a `CreditNote`.
+3. Inside database transaction:
+   - Generate gapless credit note sequence `CRN/YY-YY/XXXX`.
+   - By default, reverse physical stock by creating a `SALES_RETURN` inventory ledger movement (`reverseStock: true`, Must).
+   - Admin may disable stock reversal (`reverseStock: false`) only by providing a mandatory written reason (e.g. goods damaged/destroyed in transit, Should).
+   - Mark `Invoice` as `CANCELLED`.
+   - Insert `AuditLog` entry.
 
 ---
 
@@ -246,10 +257,15 @@ Bucketed into mutually exclusive intervals:
 - **90+ Days:** $\text{AgeDays}_i > 90$
 
 ### 4.5 Production Run Costing & Unit Margins
-$$\text{RunCost} = \sum \text{Cost}(\text{RawMaterialsIssued}) + \sum \text{Cost}(\text{PackagingConsumed}) + \sum \text{Cost}(\text{PackagingScrapped}) + \text{Labour} + \text{Power/Gas} + \text{Overhead}$$
+$$\text{RunCost} = \sum \text{Cost}(\text{RawMaterialsIssued}) + \sum \text{Cost}(\text{PackagingConsumed}) + \sum \text{Cost}(\text{PackagingScrapped}) + \text{Labour} + \text{Power/Gas} + \text{DirectOverhead}$$
 $$\text{CostPerPacket} = \frac{\text{RunCost}}{\text{ActualGoodPackets}}$$
 $$\text{MarginPerPacket} = \text{SellingPrice} - \text{CostPerPacket}$$
 $$\text{Margin \%} = \frac{\text{MarginPerPacket}}{\text{SellingPrice}} \times 100$$
+
+### 4.6 Monthly Common Overhead Allocation
+For factory-wide fixed overheads not directly logged to a single run (e.g. monthly factory rent, administration salaries):
+$$\text{MonthlyCommonOverheadPerPacket} = \frac{\text{TotalMonthlyCommonOverhead}}{\sum_{\text{all runs}} \text{ActualGoodPacketsInMonth}}$$
+$$\text{ComprehensiveUnitCost} = \text{CostPerPacket} + \text{MonthlyCommonOverheadPerPacket}$$
 
 ---
 
@@ -274,15 +290,19 @@ $$\text{Margin \%} = \frac{\text{MarginPerPacket}}{\text{SellingPrice}} \times 1
 | **REQ-VAR-02** | Severity categorization (NORMAL, WARNING, CRITICAL) displayed with text & color | Should | Usability (10%) |
 | **REQ-SALE-01** | Mobile-optimized order placement completing in under 60 seconds | Must | Usability (10%) |
 | **REQ-SALE-02** | Client-generated UUID idempotency key preventing duplicate orders | Must | Data model & code quality (15%) |
-| **REQ-SALE-03** | Admin verification screen with real-time stock check, shortage display, and line editing | Must | Sales-to-invoice flow (15%) |
+| **REQ-SALE-03** | Salesman price lockdown: prices strictly sourced from master price list; no salesman edit | Must | Sales-to-invoice flow (15%) |
+| **REQ-SALE-04** | Admin verification screen with real-time stock check, shortage display, and line editing | Must | Sales-to-invoice flow (15%) |
+| **REQ-SALE-05** | Shortage resolution by Admin reducing quantity to available stock (no backorder or waitlist) | Must | Sales-to-invoice flow (15%) |
 | **REQ-BILL-01** | Gapless sequential fiscal-year invoice numbering format `INV/YY-YY/XXXX` ($\le 16$ chars) | Must | Sales-to-invoice flow (15%) |
 | **REQ-BILL-02** | GST tax splitting engine (CGST+SGST for intra-state, IGST for inter-state) | Must | Sales-to-invoice flow (15%) |
 | **REQ-BILL-03** | GST-compliant PDF invoice generation with amount in words and WhatsApp link | Must | Sales-to-invoice flow (15%) |
+| **REQ-BILL-04** | Credit note stock reversal by default (Must); Admin switch-off only with written reason (Should) | Must / Should | Sales-to-invoice flow (15%) |
 | **REQ-DISP-01** | Concurrency-safe atomic dispatch writing `SALES_DISPATCH` ledger rows | Must | Sales-to-invoice flow (15%) |
 | **REQ-PAY-01** | Payment recording with overpayment validation and duplicate prevention | Should | Sales-to-invoice flow (15%) |
 | **REQ-PAY-02** | Accounts receivable ledger with 0-30, 31-60, 61-90, 90+ day ageing buckets | Should | Reports & documentation (10%) |
 | **REQ-COST-01** | Moving weighted-average inventory valuation on purchase receipt | Should | Production & inventory (20%) |
 | **REQ-COST-02** | Batch run costing absorbing raw materials, packaging, scrap, labour, and energy overheads | Should | Benchmark correctness (30%) |
+| **REQ-COST-03** | Monthly common overhead allocation by good packets produced in the month | Should | Production & inventory (20%) |
 | **REQ-REP-01** | Sales register (customer-wise and product-wise) exportable to CSV and XLSX | Must | Reports & documentation (10%) |
 | **REQ-REP-02** | Stock summary and stock ledger with audit source document hyperlinks | Must | Reports & documentation (10%) |
 | **REQ-REP-03** | GST outward supplies summary (GSTR-1 / GSTR-3B alignment) | Should | Reports & documentation (10%) |
@@ -329,7 +349,7 @@ The benchmark execution (AGENTS.md Section 6) represents 30% of total marks and 
 - Salesman B submits order for 120 packets to Distributor B.
 - **Rule:** The system must visibly flag a shortage of $120 - 88 = 32$ packets on the admin verification screen.
 - **Rule:** An attempt to approve/dispatch 120 packets must be strictly aborted by row lock check (`SELECT ... FOR UPDATE`), preventing negative stock.
-- If quantity is reduced to 88 packets, taxable value = $88 \times 50 = ₹4,400.00$, IGST (5%) = ₹220.00, Total = ₹4,620.00.
+- When the Admin reduces quantity to available stock (88 packets), taxable value = $88 \times 50 = ₹4,400.00$, IGST (5%) = ₹220.00, Total = ₹4,620.00.
 
 ### TRAP-5: Run Cost & Good Packet Unit Cost Calculation
 - Material Costs:
@@ -368,9 +388,10 @@ The benchmark execution (AGENTS.md Section 6) represents 30% of total marks and 
 
 ---
 
-## 8. Open Questions for Evaluator / Stakeholder
+## 8. Resolved Stakeholder Decisions
 
-1. **Credit Note Stock Reversal Policy:** When an invoice is cancelled via a Credit Note, should physical stock reversal (`SALES_RETURN` ledger movement) be mandatory in all cases, or should it be an explicit checkbox (e.g., if goods were destroyed in transit vs returned to factory)?
-2. **Salesman Price Override:** Does a salesman have permission to apply ad-hoc discounts or modify unit prices during mobile order entry, or must the price strictly originate from the master price list with overrides reserved exclusively for the Admin during verification?
-3. **Partial Order Approval Workflow:** When stock is insufficient (e.g. Distributor B ordering 120 packets when only 88 are available), should the system allow the Admin to split the order into an approved partial order (88 packets) and a backorder/waitlist (32 packets), or simply reduce the order quantity to 88 packets?
-4. **Monthly Common Overhead Allocation:** For overheads not directly logged to a specific production run (e.g., monthly factory rent or fixed supervisor salary), should they be allocated at month-end based on the total good packets produced across all products, or tracked only on an overall P&L report?
+All preliminary domain questions have been resolved with the stakeholder:
+1. **Credit Note Stock Reversal Policy:** Physical stock reversal (`SALES_RETURN` ledger movement) is performed by default (`reverseStock: true`, Must). An Admin may switch off stock reversal only with a mandatory written reason (e.g. goods destroyed/scrapped in transit, Should).
+2. **Salesman Price Controls:** Salesman order pricing is strictly read-only and sourced exclusively from the active master price list. Only the Admin has authority to modify quantities or prices during order verification, and every edit is recorded in the `AuditLog`.
+3. **Stock Shortage Handling:** When available finished-goods inventory is insufficient to fulfill an order (e.g. Distributor B ordering 120 packets when only 88 are available), the Admin reduces the order line quantity to match available stock (88 packets). There is no backorder or waitlist.
+4. **Monthly Common Overhead Allocation:** Factory-wide common overheads not tied to an individual production run (e.g. rent, facility administration) are allocated across products based on the total good packets produced in that calendar month (Tagged `Should`).

@@ -19,7 +19,7 @@ In small-scale food manufacturing, raw materials like flour or oil are purchased
 ### 5. How does BOM versioning and the 500g pack size work?
 We decouple recipe ingredients from packaging materials:
 - **Shared Recipe BOM:** Flour, cooking oil, and spice mix are defined per bulk dough batch at the Product level.
-- **Pack-size specific packaging:** Murukku 200g specifies 200g pouches (200 pcs) and cartons (10 pcs). Murukku 500g specifies 500g pouches (80 pcs) and cartons (4 pcs).
+- **Pack-size specific packaging:** Murukku 200g specifies 200g pouches (200 pcs) and cartons (10 pcs). Murukku 500g specifies 500g pouches (80 pcs) and cartons (8 pcs, 10 pkts/ctn).
 - Every production run records the specific BOM version ID used, ensuring that modifying future recipes does not alter historic batch costs or variance calculations.
 
 ### 6. How is CGST/SGST vs IGST determined?
