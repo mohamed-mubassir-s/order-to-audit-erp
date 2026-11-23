@@ -21,7 +21,7 @@ export const navItems: readonly DashboardNavItem[] = [
     href: '/orders/new',
     permission: 'order:create',
     tag: 'Sales',
-    isBuilt: false, // Stage C
+    isBuilt: true,
   },
   {
     title: 'My Orders',
@@ -29,7 +29,7 @@ export const navItems: readonly DashboardNavItem[] = [
     href: '/orders',
     permission: 'order:read_own',
     tag: 'Sales',
-    isBuilt: false, // Stage C
+    isBuilt: true,
   },
   {
     title: 'Incoming Orders Desk',
@@ -37,7 +37,7 @@ export const navItems: readonly DashboardNavItem[] = [
     href: '/orders',
     permission: 'order:verify_approve_reject',
     tag: 'Admin',
-    isBuilt: false, // Stage C
+    isBuilt: true,
   },
   {
     title: 'GST Tax Invoicing',
@@ -45,7 +45,7 @@ export const navItems: readonly DashboardNavItem[] = [
     href: '/invoices',
     permission: 'invoice:create',
     tag: 'Billing',
-    isBuilt: false, // Stage C
+    isBuilt: true,
   },
   {
     title: 'Invoices Register',
@@ -53,7 +53,7 @@ export const navItems: readonly DashboardNavItem[] = [
     href: '/invoices',
     permission: 'invoice:read',
     tag: 'Billing',
-    isBuilt: false, // Stage C
+    isBuilt: true,
   },
   {
     title: 'Dispatch Desk',
@@ -61,7 +61,7 @@ export const navItems: readonly DashboardNavItem[] = [
     href: '/dispatch',
     permission: 'dispatch:record',
     tag: 'Inventory',
-    isBuilt: false, // Stage C
+    isBuilt: true,
   },
   {
     title: 'Record Payment',
@@ -69,7 +69,7 @@ export const navItems: readonly DashboardNavItem[] = [
     href: '/payments',
     permission: 'payment:record',
     tag: 'Finance',
-    isBuilt: false, // Stage C
+    isBuilt: true,
   },
   {
     title: 'Start Production Run',

@@ -8,6 +8,7 @@ import { Role } from '@prisma/client';
 import { getVisibleNavItems, navItems } from '@/app/dashboard/page';
 import * as currentUserModule from '@/server/auth/currentUser';
 import { AuthenticatedUser } from '@/server/auth/session';
+import { prisma } from '@/server/db';
 import { testPrisma } from '../helpers/db';
 
 describe('Dashboard Navigation Smoke Tests: No 404s or 500s across any role', () => {
@@ -69,14 +70,24 @@ describe('Dashboard Navigation Smoke Tests: No 404s or 500s across any role', ()
   describe('Page Component Invocation Smoke Tests (No 404 or 500)', () => {
     for (const role of allRoles) {
       it(`renders every visible dashboard page successfully for ${role}`, async () => {
-        const mockUser: AuthenticatedUser = {
-          id: `smoke-user-${role.toLowerCase()}`,
-          name: `Test ${role}`,
-          email: `${role.toLowerCase()}@demosnacks.dummy`,
-          role,
-          active: true,
-          createdAt: new Date(),
-        };
+        const realUser = await testPrisma.user.findFirst({ where: { role } });
+        const mockUser: AuthenticatedUser = realUser
+          ? {
+              id: realUser.id,
+              name: realUser.name,
+              email: realUser.email,
+              role: realUser.role,
+              active: realUser.active,
+              createdAt: realUser.createdAt,
+            }
+          : {
+              id: '00000000-0000-0000-0000-000000000001',
+              name: `Test ${role}`,
+              email: `${role.toLowerCase()}@demosnacks.dummy`,
+              role,
+              active: true,
+              createdAt: new Date(),
+            };
 
         vi.spyOn(currentUserModule, 'getCurrentUser').mockResolvedValue(mockUser);
 
@@ -120,6 +131,36 @@ describe('Dashboard Navigation Smoke Tests: No 404s or 500s across any role', ()
               expect(res).toBeDefined();
               break;
             }
+            case '/orders/new': {
+              const { default: OrderEntryPage } = await import('@/app/orders/new/page');
+              const res = await OrderEntryPage();
+              expect(res).toBeDefined();
+              break;
+            }
+            case '/orders': {
+              const { default: OrdersPage } = await import('@/app/orders/page');
+              const res = await OrdersPage();
+              expect(res).toBeDefined();
+              break;
+            }
+            case '/invoices': {
+              const { default: InvoicesPage } = await import('@/app/invoices/page');
+              const res = await InvoicesPage();
+              expect(res).toBeDefined();
+              break;
+            }
+            case '/dispatch': {
+              const { default: DispatchPage } = await import('@/app/dispatch/page');
+              const res = await DispatchPage();
+              expect(res).toBeDefined();
+              break;
+            }
+            case '/payments': {
+              const { default: PaymentsPage } = await import('@/app/payments/page');
+              const res = await PaymentsPage();
+              expect(res).toBeDefined();
+              break;
+            }
             default:
               break;
           }
@@ -128,18 +169,30 @@ describe('Dashboard Navigation Smoke Tests: No 404s or 500s across any role', ()
     }
 
     it('renders the variance and costing view for a real production run without 404 or 500', async () => {
-      const supervisor: AuthenticatedUser = {
-        id: 'smoke-supervisor-uuid',
-        name: 'Test Supervisor',
-        email: 'supervisor@demosnacks.dummy',
-        role: 'PRODUCTION_SUPERVISOR',
-        active: true,
-        createdAt: new Date(),
-      };
+      const realSupervisor = await testPrisma.user.findFirst({
+        where: { role: 'PRODUCTION_SUPERVISOR' },
+      });
+      const supervisor: AuthenticatedUser = realSupervisor
+        ? {
+            id: realSupervisor.id,
+            name: realSupervisor.name,
+            email: realSupervisor.email,
+            role: realSupervisor.role,
+            active: realSupervisor.active,
+            createdAt: realSupervisor.createdAt,
+          }
+        : {
+            id: '00000000-0000-0000-0000-000000000002',
+            name: 'Test Supervisor',
+            email: 'supervisor@demosnacks.dummy',
+            role: 'PRODUCTION_SUPERVISOR',
+            active: true,
+            createdAt: new Date(),
+          };
 
       vi.spyOn(currentUserModule, 'getCurrentUser').mockResolvedValue(supervisor);
 
-      const latestRun = await testPrisma.productionRun.findFirst({
+      const latestRun = await prisma.productionRun.findFirst({
         orderBy: { startedAt: 'desc' },
       });
 
