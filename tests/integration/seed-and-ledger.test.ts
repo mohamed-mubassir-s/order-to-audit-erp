@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { resetTestDb, testPrisma } from '../helpers/db';
 import { runSeed } from '../../prisma/seed';
 
