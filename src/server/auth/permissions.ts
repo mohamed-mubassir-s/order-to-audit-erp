@@ -60,6 +60,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'purchase:record',
     'purchase:read',
     'stock:read_balance',
+    'stock:read_ledger',
     'master:read',
   ],
   ACCOUNTANT_AUDITOR: [

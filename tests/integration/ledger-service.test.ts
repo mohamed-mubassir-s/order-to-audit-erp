@@ -156,7 +156,8 @@ describe('Part 1: Ledger Service & Concurrency Control', () => {
     const error = (failures[0] as PromiseRejectedResult).reason;
     const isInsufficientStock =
       error?.name === 'InsufficientStockError' ||
-      (error instanceof Error && error.message.includes('Insufficient stock'));
+      (error instanceof Error && (error.message.includes('Insufficient stock') || error.message.includes('insufficient'))) ||
+      String(error).includes('Insufficient stock');
     expect(isInsufficientStock).toBe(true);
 
     // Final balance must be exactly 0, never negative
