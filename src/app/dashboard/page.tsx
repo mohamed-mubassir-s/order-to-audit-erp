@@ -1,0 +1,175 @@
+import { redirect } from 'next/navigation';
+import { getCurrentUser } from '@/server/auth/currentUser';
+import { logoutAction } from '@/app/actions/auth';
+import { hasPermission } from '@/server/auth/permissions';
+import Link from 'next/link';
+
+export default async function DashboardPage() {
+  const user = await getCurrentUser();
+  if (!user) {
+    redirect('/login');
+  }
+
+  // Define navigational cards with their required permissions
+  const navItems = [
+    {
+      title: 'Order Entry',
+      desc: 'Mobile order entry for assigned retail customers',
+      href: '/orders/new',
+      permission: 'order:create' as const,
+      tag: 'Sales',
+    },
+    {
+      title: 'My Orders',
+      desc: 'View status and delivery tracking of your orders',
+      href: '/orders',
+      permission: 'order:read_own' as const,
+      tag: 'Sales',
+    },
+    {
+      title: 'Incoming Orders Desk',
+      desc: 'Review order quantities, stock availability, approve/reject',
+      href: '/orders',
+      permission: 'order:verify_approve_reject' as const,
+      tag: 'Admin',
+    },
+    {
+      title: 'GST Tax Invoicing',
+      desc: 'Raise gapless legal GST invoices and stream PDFs',
+      href: '/invoices',
+      permission: 'invoice:create' as const,
+      tag: 'Billing',
+    },
+    {
+      title: 'Invoices Register',
+      desc: 'View issued invoices and customer billing records',
+      href: '/invoices',
+      permission: 'invoice:read' as const,
+      tag: 'Billing',
+    },
+    {
+      title: 'Dispatch Desk',
+      desc: 'Concurrency-safe finished goods physical dispatch',
+      href: '/dispatch',
+      permission: 'dispatch:record' as const,
+      tag: 'Inventory',
+    },
+    {
+      title: 'Record Payment',
+      desc: 'Customer receipts and outstanding settlement',
+      href: '/payments',
+      permission: 'payment:record' as const,
+      tag: 'Finance',
+    },
+    {
+      title: 'Start Production Run',
+      desc: 'Stage 1: Issue raw materials against Murukku BOM v1',
+      href: '/production/new',
+      permission: 'production:start' as const,
+      tag: 'Factory Floor',
+    },
+    {
+      title: 'Production Runs',
+      desc: 'Stage 2: Record output, packaging consumed and scrap',
+      href: '/production',
+      permission: 'production:read' as const,
+      tag: 'Factory Floor',
+    },
+    {
+      title: 'Raw Material Purchases',
+      desc: 'Record supplier receipts with moving weighted average update',
+      href: '/purchases',
+      permission: 'purchase:record' as const,
+      tag: 'Procurement',
+    },
+    {
+      title: 'Stock Balance View',
+      desc: 'Real-time inventory balances derived from ledger SUM',
+      href: '/stock/balance',
+      permission: 'stock:read_balance' as const,
+      tag: 'Inventory',
+    },
+    {
+      title: 'Stock Ledger (Audit Statement)',
+      desc: 'Chronological append-only inventory movement history',
+      href: '/stock/ledger',
+      permission: 'stock:read_ledger' as const,
+      tag: 'Auditing',
+    },
+    {
+      title: 'Auditor Reports & CSV Exports',
+      desc: 'Sales register, GST summary, stock report and costing statements',
+      href: '/reports',
+      permission: 'reports:read_export' as const,
+      tag: 'Auditing',
+    },
+  ];
+
+  // Filter items visible to the authenticated role
+  const visibleNav = navItems.filter((item) => hasPermission(user.role, item.permission));
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      {/* Top Navigation Bar */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex justify-between items-center">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">Demo Snacks Pvt Ltd</h1>
+            <p className="text-xs text-slate-500">Order-to-Audit Management System</p>
+          </div>
+          <div className="flex items-center space-x-4">
+            <div className="text-right">
+              <span className="block text-sm font-semibold text-slate-800">{user.name}</span>
+              <span className="inline-block px-2 py-0.5 text-xs font-medium rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                {user.role}
+              </span>
+            </div>
+            <form action={logoutAction}>
+              <button
+                type="submit"
+                className="px-3 py-1.5 text-xs font-medium rounded border border-slate-300 text-slate-700 bg-white hover:bg-slate-50"
+              >
+                Sign Out
+              </button>
+            </form>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Role-Specific Workspace */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="mb-6">
+          <h2 className="text-xl font-bold text-slate-900">Role Workspace: {user.role}</h2>
+          <p className="text-sm text-slate-600">
+            Available workflows authorized for your security role.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {visibleNav.map((item, idx) => (
+            <div
+              key={idx}
+              className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm hover:shadow transition flex flex-col justify-between"
+            >
+              <div>
+                <span className="inline-block px-2 py-0.5 text-xs font-semibold rounded bg-slate-100 text-slate-600 mb-2">
+                  {item.tag}
+                </span>
+                <h3 className="text-base font-semibold text-slate-900">{item.title}</h3>
+                <p className="mt-1 text-sm text-slate-600">{item.desc}</p>
+              </div>
+              <div className="mt-4 pt-3 border-t border-slate-100">
+                <Link
+                  href={item.href}
+                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center"
+                >
+                  Open workflow &rarr;
+                </Link>
+              </div>
+            </div>
+          ))}
+        </div>
+      </main>
+    </div>
+  );
+}
