@@ -47,6 +47,10 @@ This document records all domain, technical, and operational assumptions made in
    - Stock check and row-level locking (`SELECT ... FOR UPDATE`) occur atomically during dispatch. If insufficient stock is available at dispatch, the transaction fails with an explicit error.
 3. **Salesman Isolation:**
    - A salesman has access only to customers assigned to them and orders created by them.
+4. **Salesman Price Controls:**
+   - Selling prices are read-only for the Salesman (derived from `ProductPackSize`). Price modification is restricted to the Admin during the verification step.
+5. **Shortage Handling on Admin Approval:**
+   - In case of a stock shortage, Admin reduces the order line quantity to match available stock (e.g. reducing Distributor B order to 88 packets) before approval, logging the adjustment.
 
 ## 4. Technical & Concurrency
 1. **Decimal Precision:**
@@ -54,3 +58,5 @@ This document records all domain, technical, and operational assumptions made in
    - Floating-point types (`float`, `double`) are strictly prohibited in calculation code.
 2. **Idempotency:**
    - Every order submission and payment transaction includes a client-generated UUID idempotency key to prevent double submissions.
+3. **Credit Note Reversals:**
+   - Credit note retains a `reverseStock` boolean flag that defaults to `true`, posting a `SALES_RETURN` inventory ledger row unless explicitly unchecked for scrap/transit loss.
