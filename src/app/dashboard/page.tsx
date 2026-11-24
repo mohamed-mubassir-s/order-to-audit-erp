@@ -1,138 +1,9 @@
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/server/auth/currentUser';
 import { logoutAction } from '@/app/actions/auth';
-import { hasPermission, Permission } from '@/server/auth/permissions';
-import { Role } from '@prisma/client';
 import Link from 'next/link';
-
-export interface DashboardNavItem {
-  title: string;
-  desc: string;
-  href: string;
-  permission: Permission;
-  tag: string;
-  isBuilt: boolean;
-}
-
-export const navItems: readonly DashboardNavItem[] = [
-  {
-    title: 'Order Entry',
-    desc: 'Mobile order entry for assigned retail customers',
-    href: '/orders/new',
-    permission: 'order:create',
-    tag: 'Sales',
-    isBuilt: true,
-  },
-  {
-    title: 'My Orders',
-    desc: 'View status and delivery tracking of your orders',
-    href: '/orders',
-    permission: 'order:read_own',
-    tag: 'Sales',
-    isBuilt: true,
-  },
-  {
-    title: 'Incoming Orders Desk',
-    desc: 'Review order quantities, stock availability, approve/reject',
-    href: '/orders',
-    permission: 'order:verify_approve_reject',
-    tag: 'Admin',
-    isBuilt: true,
-  },
-  {
-    title: 'GST Tax Invoicing',
-    desc: 'Raise gapless legal GST invoices and stream PDFs',
-    href: '/invoices',
-    permission: 'invoice:create',
-    tag: 'Billing',
-    isBuilt: true,
-  },
-  {
-    title: 'Invoices Register',
-    desc: 'View issued invoices and customer billing records',
-    href: '/invoices',
-    permission: 'invoice:read',
-    tag: 'Billing',
-    isBuilt: true,
-  },
-  {
-    title: 'Dispatch Desk',
-    desc: 'Concurrency-safe finished goods physical dispatch',
-    href: '/dispatch',
-    permission: 'dispatch:record',
-    tag: 'Inventory',
-    isBuilt: true,
-  },
-  {
-    title: 'Record Payment',
-    desc: 'Customer receipts and outstanding settlement',
-    href: '/payments',
-    permission: 'payment:record',
-    tag: 'Finance',
-    isBuilt: true,
-  },
-  {
-    title: 'Start Production Run',
-    desc: 'Stage 1: Issue raw materials against Murukku BOM v1',
-    href: '/production/start-run',
-    permission: 'production:start',
-    tag: 'Factory Floor',
-    isBuilt: true,
-  },
-  {
-    title: 'Complete Production Run',
-    desc: 'Stage 2: Post good packets, packaging consumed and scrap',
-    href: '/production/complete-run',
-    permission: 'production:complete',
-    tag: 'Factory Floor',
-    isBuilt: true,
-  },
-  {
-    title: 'Production Floor Console',
-    desc: 'Production runs overview, batch tracking and variance reports',
-    href: '/production',
-    permission: 'production:read',
-    tag: 'Factory Floor',
-    isBuilt: true,
-  },
-  {
-    title: 'Raw Material Purchases',
-    desc: 'Record supplier receipts with moving weighted average update',
-    href: '/production/purchases',
-    permission: 'purchase:record',
-    tag: 'Procurement',
-    isBuilt: true,
-  },
-  {
-    title: 'Stock Balance View',
-    desc: 'Real-time inventory balances derived from ledger SUM',
-    href: '/production/stock-summary',
-    permission: 'stock:read_balance',
-    tag: 'Inventory',
-    isBuilt: true,
-  },
-  {
-    title: 'Stock Ledger (Audit Statement)',
-    desc: 'Chronological append-only inventory movement history',
-    href: '/production/stock-ledger',
-    permission: 'stock:read_ledger',
-    tag: 'Auditing',
-    isBuilt: true,
-  },
-  {
-    title: 'Auditor Reports & CSV Exports',
-    desc: 'Sales register, GST summary, stock report and costing statements',
-    href: '/reports',
-    permission: 'reports:read_export',
-    tag: 'Auditing',
-    isBuilt: false, // Stage D
-  },
-];
-
-export function getVisibleNavItems(role: Role): DashboardNavItem[] {
-  // Only display cards whose pages are built and authorized for this role
-  return navItems.filter((item) => item.isBuilt && hasPermission(role, item.permission));
-}
+import { getOwnerDashboardData } from '@/server/services/dashboardService';
+import { getVisibleNavItems } from './navItems';
 
 export default async function DashboardPage() {
   const user = await getCurrentUser();
@@ -142,6 +13,17 @@ export default async function DashboardPage() {
 
   // Filter items visible to the authenticated role
   const visibleNav = getVisibleNavItems(user.role);
+
+  // Live Owner Dashboard Queries
+  const isOwnerOrAdmin = user.role === 'OWNER' || user.role === 'ADMIN';
+  let ownerKpis = null;
+  if (isOwnerOrAdmin) {
+    try {
+      ownerKpis = await getOwnerDashboardData(user);
+    } catch (e) {
+      console.error('Failed to load owner KPIs:', e);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -173,6 +55,150 @@ export default async function DashboardPage() {
 
       {/* Main Role-Specific Workspace */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {ownerKpis && (
+          <section className="mb-10">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 mb-6 border-b border-slate-200 gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-2xl font-black text-slate-900 tracking-tight">Factory Executive Dashboard</h2>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    Live Queries
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Real-time operational metrics directly computed from transactions, order book and inventory ledger
+                </p>
+              </div>
+              <div className="text-xs text-slate-400 font-mono">
+                Updated: {ownerKpis.generatedAt.toLocaleTimeString()}
+              </div>
+            </div>
+
+            {/* 7 Key Metrics Cards */}
+            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">
+              {/* 1. Today's Orders */}
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Today's Orders</span>
+                  <p className="text-2xl font-black text-slate-900 mt-1">{ownerKpis.todayOrders.count}</p>
+                </div>
+                <p className="text-xs text-slate-500 font-medium mt-2">₹{ownerKpis.todayOrders.totalValue.toFixed(2)}</p>
+              </div>
+
+              {/* 2. Pending Orders */}
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                  <span className="text-xs font-bold text-amber-700 uppercase tracking-wider block">Pending Orders</span>
+                  <p className="text-2xl font-black text-amber-800 mt-1">{ownerKpis.pendingOrders.count}</p>
+                </div>
+                <p className="text-xs text-amber-600 font-medium mt-2">₹{ownerKpis.pendingOrders.totalValue.toFixed(2)}</p>
+              </div>
+
+              {/* 3. Finished Goods */}
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                  <span className="text-xs font-bold text-emerald-700 uppercase tracking-wider block">Finished Goods</span>
+                  <p className="text-2xl font-black text-emerald-800 mt-1">{ownerKpis.finishedGoodsStock.totalPackets.toString()}</p>
+                </div>
+                <p className="text-xs text-emerald-600 font-medium mt-2">packets in warehouse</p>
+              </div>
+
+              {/* 4. Raw Material Alerts */}
+              <div className={`p-4 rounded-xl border shadow-sm flex flex-col justify-between ${
+                ownerKpis.rawMaterialAlerts.count > 0 ? 'bg-red-50/50 border-red-200' : 'bg-white border-slate-200'
+              }`}>
+                <div>
+                  <span className={`text-xs font-bold uppercase tracking-wider block ${
+                    ownerKpis.rawMaterialAlerts.count > 0 ? 'text-red-700' : 'text-slate-500'
+                  }`}>Raw Material</span>
+                  <p className={`text-2xl font-black mt-1 ${
+                    ownerKpis.rawMaterialAlerts.count > 0 ? 'text-red-800' : 'text-slate-900'
+                  }`}>{ownerKpis.rawMaterialAlerts.count}</p>
+                </div>
+                <p className="text-xs text-slate-500 font-medium mt-2">below reorder level</p>
+              </div>
+
+              {/* 5. Variance Alerts */}
+              <div className={`p-4 rounded-xl border shadow-sm flex flex-col justify-between ${
+                ownerKpis.varianceAlerts.count > 0 ? 'bg-amber-50/50 border-amber-200' : 'bg-white border-slate-200'
+              }`}>
+                <div>
+                  <span className={`text-xs font-bold uppercase tracking-wider block ${
+                    ownerKpis.varianceAlerts.count > 0 ? 'text-amber-700' : 'text-slate-500'
+                  }`}>Variance Alerts</span>
+                  <p className={`text-2xl font-black mt-1 ${
+                    ownerKpis.varianceAlerts.count > 0 ? 'text-amber-800' : 'text-slate-900'
+                  }`}>{ownerKpis.varianceAlerts.count}</p>
+                </div>
+                <p className="text-xs text-slate-500 font-medium mt-2">&gt; 3.00% tolerance</p>
+              </div>
+
+              {/* 6. Outstanding */}
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                  <span className="text-xs font-bold text-red-700 uppercase tracking-wider block">Outstanding</span>
+                  <p className="text-xl font-black text-red-800 mt-1">₹{ownerKpis.outstandingDues.totalOutstanding.toFixed(0)}</p>
+                </div>
+                <p className="text-xs text-slate-500 font-medium mt-2">{ownerKpis.outstandingDues.invoiceCount} invoices due</p>
+              </div>
+
+              {/* 7. Today's Collections */}
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                  <span className="text-xs font-bold text-indigo-700 uppercase tracking-wider block">Collections</span>
+                  <p className="text-xl font-black text-indigo-800 mt-1">₹{ownerKpis.todayCollections.totalAmount.toFixed(0)}</p>
+                </div>
+                <p className="text-xs text-slate-500 font-medium mt-2">{ownerKpis.todayCollections.count} payments today</p>
+              </div>
+            </div>
+
+            {/* Alert Feeds: Raw Materials & Production Variances */}
+            {(ownerKpis.rawMaterialAlerts.count > 0 || ownerKpis.varianceAlerts.count > 0) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                {/* Low Stock Callout */}
+                {ownerKpis.rawMaterialAlerts.count > 0 && (
+                  <div className="bg-white border border-red-200 rounded-xl p-4 shadow-sm">
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="text-red-600 font-bold text-sm">⚠️ Raw Material Low Stock Warning</span>
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      {ownerKpis.rawMaterialAlerts.alerts.map((a) => (
+                        <div key={a.id} className="flex justify-between items-center py-1 border-b border-slate-100">
+                          <span className="font-semibold text-slate-800">{a.name} ({a.code})</span>
+                          <span className="font-mono text-red-600 font-bold">
+                            {a.currentStock.toString()} {a.baseUnit} (Reorder: {a.reorderLevel.toString()})
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Variance Callout */}
+                {ownerKpis.varianceAlerts.count > 0 && (
+                  <div className="bg-white border border-amber-200 rounded-xl p-4 shadow-sm">
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="text-amber-600 font-bold text-sm">⚡ Production Variance Alerts</span>
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      {ownerKpis.varianceAlerts.alerts.map((v) => (
+                        <div key={v.id} className="flex justify-between items-center py-1 border-b border-slate-100">
+                          <span className="font-semibold text-slate-800">
+                            {v.runNumber} — {v.metricType}
+                          </span>
+                          <span className={`font-mono font-bold ${v.severity === 'CRITICAL' ? 'text-red-600' : 'text-amber-600'}`}>
+                            {v.variancePercent.toString()}% ({v.severity})
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
         <div className="mb-6">
           <h2 className="text-xl font-bold text-slate-900">Role Workspace: {user.role}</h2>
           <p className="text-sm text-slate-600">
