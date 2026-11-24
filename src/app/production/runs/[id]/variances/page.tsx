@@ -85,36 +85,78 @@ export default async function RunVariancesPage({
           </Link>
         </div>
 
-        {/* Costing & Output Summary Card */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-          <div className="bg-white border rounded-xl p-4 shadow-sm">
-            <p className="text-xs font-semibold text-zinc-500 uppercase">Good Packets</p>
-            <p className="text-2xl font-black text-zinc-900 mt-1">{Number(run.actualOutputPackets)}</p>
-            <p className="text-xs text-zinc-400">Planned: {Number(run.expectedOutputPackets)} pkts</p>
-          </div>
-          <div className="bg-white border rounded-xl p-4 shadow-sm">
-            <p className="text-xs font-semibold text-zinc-500 uppercase">Material Cost</p>
-            <p className="text-2xl font-black text-zinc-900 mt-1">
-              ₹{(Number(run.rawMaterialTotalCost) + Number(run.packagingTotalCost)).toFixed(2)}
-            </p>
-            <p className="text-xs text-zinc-400">
-              Raw: ₹{Number(run.rawMaterialTotalCost).toFixed(0)} | Pkg: ₹{Number(run.packagingTotalCost).toFixed(0)}
-            </p>
-          </div>
-          <div className="bg-white border rounded-xl p-4 shadow-sm">
-            <p className="text-xs font-semibold text-zinc-500 uppercase">Direct Overheads</p>
-            <p className="text-2xl font-black text-indigo-700 mt-1">₹{Number(run.directOverheadTotalCost).toFixed(2)}</p>
-            <p className="text-xs text-zinc-400">Labour, power, gas</p>
-          </div>
-          <div className="bg-white border-2 border-emerald-400 rounded-xl p-4 shadow-sm bg-emerald-50/40">
-            <p className="text-xs font-bold text-emerald-900 uppercase">Cost Per Packet</p>
-            <p className="text-3xl font-black text-emerald-700 mt-1">₹{Number(run.costPerPacket).toFixed(2)}</p>
-            <p className="text-xs text-emerald-800 font-medium">
-              Selling: ₹{Number(run.packSize.sellingPrice).toFixed(2)} (Margin: ₹
-              {(Number(run.packSize.sellingPrice) - Number(run.costPerPacket)).toFixed(2)})
-            </p>
-          </div>
-        </div>
+        {/* Part 2: Explicit Batch Costing & Profitability Breakdown */}
+        {(() => {
+          const labourCost = run.overheads
+            .filter((o) => o.overheadType === 'LABOUR')
+            .reduce((sum, o) => sum + Number(o.amount), 0);
+          const powerGasCost = run.overheads
+            .filter((o) => o.overheadType === 'POWER_GAS')
+            .reduce((sum, o) => sum + Number(o.amount), 0);
+          const rawCost = Number(run.rawMaterialTotalCost);
+          const pkgCost = Number(run.packagingTotalCost);
+          const totalCost = Number(run.totalRunCost);
+          const goodPackets = Number(run.actualOutputPackets);
+          const costPerPkt = Number(run.costPerPacket);
+          const sellingPrice = Number(run.packSize.sellingPrice);
+          const margin = sellingPrice - costPerPkt;
+          const marginPct = sellingPrice > 0 ? ((margin / sellingPrice) * 100).toFixed(1) : '0.0';
+
+          return (
+            <div className="bg-white border rounded-2xl p-6 shadow-sm mb-8">
+              <h2 className="text-xl font-bold text-zinc-900 mb-1">Batch Costing & Profitability Breakdown</h2>
+              <p className="text-xs text-zinc-500 mb-5">
+                Moving weighted-average materials, absorbed packaging scrap and recorded batch operating expenses
+              </p>
+
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+                <div className="bg-zinc-50 border rounded-xl p-3">
+                  <p className="text-xs font-semibold text-zinc-500 uppercase">Raw Material</p>
+                  <p className="text-lg font-black text-zinc-900 mt-0.5">₹{rawCost.toFixed(2)}</p>
+                </div>
+                <div className="bg-zinc-50 border rounded-xl p-3">
+                  <p className="text-xs font-semibold text-zinc-500 uppercase">Packaging</p>
+                  <p className="text-lg font-black text-zinc-900 mt-0.5">₹{pkgCost.toFixed(2)}</p>
+                </div>
+                <div className="bg-zinc-50 border rounded-xl p-3">
+                  <p className="text-xs font-semibold text-zinc-500 uppercase">Direct Labour</p>
+                  <p className="text-lg font-black text-indigo-700 mt-0.5">₹{labourCost.toFixed(2)}</p>
+                </div>
+                <div className="bg-zinc-50 border rounded-xl p-3">
+                  <p className="text-xs font-semibold text-zinc-500 uppercase">Power & Gas</p>
+                  <p className="text-lg font-black text-indigo-700 mt-0.5">₹{powerGasCost.toFixed(2)}</p>
+                </div>
+                <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3">
+                  <p className="text-xs font-bold text-indigo-900 uppercase">Total Run Cost</p>
+                  <p className="text-lg font-black text-indigo-900 mt-0.5">₹{totalCost.toFixed(2)}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 bg-emerald-50/50 border border-emerald-200 rounded-xl">
+                <div>
+                  <p className="text-xs font-semibold text-emerald-900 uppercase">Good Packets</p>
+                  <p className="text-2xl font-black text-zinc-900 mt-0.5">{goodPackets}</p>
+                  <p className="text-xs text-zinc-500">Planned: {Number(run.expectedOutputPackets)}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-emerald-900 uppercase">Cost Per Packet</p>
+                  <p className="text-2xl font-black text-emerald-700 mt-0.5">₹{costPerPkt.toFixed(2)}</p>
+                  <p className="text-xs text-zinc-500">₹{costPerPkt.toFixed(4)} exact</p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-zinc-700 uppercase">Selling Price</p>
+                  <p className="text-2xl font-black text-zinc-900 mt-0.5">₹{sellingPrice.toFixed(2)}</p>
+                  <p className="text-xs text-zinc-500">Standard Pack Price</p>
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-emerald-900 uppercase">Unit Margin</p>
+                  <p className="text-2xl font-black text-emerald-700 mt-0.5">₹{margin.toFixed(2)}</p>
+                  <p className="text-xs text-emerald-800 font-semibold">{marginPct}% margin</p>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Variances Table (Severity as Text and Colour) */}
         <div className="bg-white border rounded-2xl p-6 shadow-sm mb-8">
