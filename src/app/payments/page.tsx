@@ -6,15 +6,13 @@ import PaymentClient from './PaymentClient';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 
-export default async function PaymentsPage({
-  searchParams,
-}: {
+export default async function PaymentsPage(props: {
   searchParams?: Promise<{ invoiceId?: string }>;
-} = {}) {
+}) {
   const user = await getCurrentUser();
   if (!user) redirect('/login');
 
-  const resolvedParams = searchParams ? await searchParams : {};
+  const resolvedParams = props?.searchParams ? await props.searchParams : {};
   const preselectedInvoiceId = resolvedParams.invoiceId || '';
 
   // Fetch posted invoices with outstanding balance

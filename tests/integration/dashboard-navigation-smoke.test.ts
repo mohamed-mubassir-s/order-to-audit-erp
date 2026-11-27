@@ -156,7 +156,7 @@ describe('Dashboard Navigation Smoke Tests: No 404s or 500s across any role', ()
             }
             case '/payments': {
               const { default: PaymentsPage } = await import('@/app/payments/page');
-              const res = await PaymentsPage();
+              const res = await PaymentsPage({ searchParams: Promise.resolve({}) });
               expect(res).toBeDefined();
               break;
             }

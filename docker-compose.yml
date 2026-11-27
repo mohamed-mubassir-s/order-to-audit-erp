@@ -1,0 +1,55 @@
+# ==============================================================================
+# Docker Compose: Order-to-Audit System
+# Single-command local startup for Next.js app + PostgreSQL 16
+# Usage: docker compose up --build
+# ==============================================================================
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: ordertoaudit_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: ordertoaudit
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ordertoaudit"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ordertoaudit_app
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: "postgresql://postgres:postgrespassword@db:5432/ordertoaudit?sslmode=disable"
+      NODE_ENV: "production"
+      PORT: "3000"
+      SESSION_SECRET: "development-docker-session-secret-at-least-32-chars-long"
+      ALLOW_DEMO_SEED: "true"
+      ALLOW_DEMO_RESET: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  pgdata:
+    driver: local

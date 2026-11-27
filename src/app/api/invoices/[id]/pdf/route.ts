@@ -3,6 +3,8 @@ import { prisma } from '@/server/db';
 import { getCurrentUser } from '@/server/auth/currentUser';
 import { generateInvoicePdf } from '@/server/services/pdfService';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }

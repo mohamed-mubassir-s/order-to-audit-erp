@@ -1,88 +1,100 @@
-# Project Assumptions
+# Project Assumptions: Order-to-Audit System
 
-This document records all domain, technical, and operational assumptions made in the Order-to-Audit system where the problem statement is silent or allows discretion.
+This document formally records all domain, technical, accounting, and operational assumptions adopted in the Order-to-Audit prototype where specifications allow discretion or require precise implementation parameters.
 
-## 1. Statutory & GST
-1. **Seller Details:**
-   - Legal Name: Sri Murugan Food Products (Dummy)
-   - State: Tamil Nadu (State Code: 33)
-   - Dummy GSTIN: `33AAAAA0000A1Z5`
-2. **HSN Code:**
-   - Snack foods / Murukku / Namkeen classified under HSN `2106` (Food preparations not elsewhere specified).
-   - Editable in master data.
-3. **Tax Rates:**
-   - Benchmark scenario prescribes 5% GST for Murukku 200 g.
-   - Intra-state (Tamil Nadu to Tamil Nadu): CGST 2.5% + SGST 2.5%.
-   - Inter-state (Tamil Nadu to Karnataka, etc.): IGST 5.0%.
-4. **GSTIN State Validation:**
-   - First 2 digits of a buyer's GSTIN must match the customer state code.
-   - Unregistered customers are allowed (no GSTIN) and treated as B2C for reporting.
-5. **Invoice Numbering & Immutable Snapshot:**
-   - Financial year follows the Indian calendar (1 April to 31 March in Asia/Kolkata timezone).
-   - Sequence format: `INV/YY-YY/XXXX` (e.g. `INV/26-27/0001`), capped at 16 characters per GST rules.
-   - Invoices snapshot full seller and buyer master data (legal names, GSTINs, addresses, phones, state codes) and line data (HSN, unit price, tax split) at posting time. PDFs are streamed on the fly from this snapshot, guaranteeing reprints maintain identical content and totals even if customer or company details change later. (Note: generation timestamps differ, so automated reprint tests compare extracted text and financial totals rather than raw byte hashes).
+---
+
+## 1. Statutory, GST & Invoicing
+1. **Seller Master Configuration:**
+   - Legal Entity: *Demo Snacks Pvt Ltd* (dummy manufacturer)
+   - Factory Location: Tiruchirappalli, Tamil Nadu
+   - State Code: `33`
+   - Dummy GSTIN: `33AAAAA0000A1Z5` (standard 15-character format)
+2. **HSN Classification:**
+   - Packaged namkeen, murukku, and savory snacks are classified under HSN code **`2106`** (*Food preparations not elsewhere specified*).
+   - Sourced from `SystemSettings` / `ProductPackSize` as editable master data.
+3. **GST Place of Supply & Rates:**
+   - Standard tax rate is **5.00%** on snacks.
+   - Intra-state supplies (customer state code `33`): **CGST 2.50% + SGST 2.50%**.
+   - Inter-state supplies (customer state code $\ne$ `33`, e.g., Karnataka `29`): **IGST 5.00%**.
+   - First 2 digits of buyer GSTIN must match the customer's registered state code.
+   - Unregistered customers (no GSTIN) are permitted and reported as B2C outward supplies in GSTR-1 summaries.
+4. **Gapless Invoice Numbering & Snapshots:**
+   - Follows the Indian Financial Year (1 April to 31 March in `Asia/Kolkata` timezone).
+   - Format: `INV/YY-YY/XXXX` (e.g. `INV/26-27/0001`), capped at 14 characters (within the 16-character GST limit).
+   - Enforced by a concurrency-safe counter row locked inside the invoice transaction (`SELECT ... FOR UPDATE`).
+   - Invoices store an **immutable snapshot** of buyer, seller, and line data at the moment of posting. PDF invoices are streamed dynamically on the fly from this snapshot, guaranteeing identical financial content and totals on reprint even if master records change later.
+
+---
 
 ## 2. Inventory, Production & Costing
-1. **Movement Types:**
-   - Append-only `StockMovement` table with database-level triggers blocking UPDATE and DELETE.
-   - Opening stock is entered as `OPENING` ledger movements, never an ad-hoc mutable column.
-2. **Unit Conversion:**
-   - Base units: kg (mass), litre (volume), piece / packet (count).
-   - Conversions: 1 kg = 1,000 g; 1 L = 1,000 ml; 1 carton = 20 packets (product-pack-size specific). Cross-dimensional conversion without a pack rule is forbidden.
-3. **Valuation Method:**
-   - Weighted Average Moving Cost. On receipt, new rate = `(old_qty * old_rate + new_qty * new_rate) / (old_qty + new_qty)`.
-   - Production issues are valued at the weighted average rate at the time of issue.
-4. **Variance Tolerance:**
-   - Default 3.00% absolute variance threshold.
-   - Exactly 3.00% is considered NORMAL (within tolerance).
-   - $> 3.00\%$ up to $6.00\%$ is WARNING.
-   - $> 6.00\%$ is CRITICAL.
-5. **Damaged Packaging Absorption:**
-   - Explicit packaging scrap (e.g., damaged pouches) is recorded as `PRODUCTION_WASTAGE` and absorbed into the batch cost of the good packets produced.
-6. **Inventory Valuation Principle (Materials + Packaging Only):**
-   - Inventory valuation in `StockMovement` is strictly **materials plus packaging only** for all finished goods.
-   - Overheads (labour, power/gas, fixed factory overheads) are never embedded into `StockMovement` unit costs, preserving the strict append-only nature of the ledger when overheads are logged after physical completion.
-   - Comprehensive cost per packet (absorbing overheads) and product margins are computed dynamically by the costing domain service (`costingService.ts`) for management and audit reports.
-7. **Opening Finished-Goods Stock Valuation (50 Packets):**
-   - Opening finished goods stock (50 packets of Murukku 200 g) requires a unit cost for its initial `OPENING` row in `StockMovement`.
-   - Valuation assumption: standard material cost at opening purchase rates:
-     $$\text{Flour } (40 \times 42) + \text{Oil } (10 \times 140) + \text{Spice } (1.2 \times 200) + \text{Pouches } (200 \times 2.50) + \text{Cartons } (10 \times 15) = ₹3,970.00$$
-     $$\text{Standard Unit Cost} = \frac{₹3,970.00}{200 \text{ packets}} = \mathbf{₹19.85}/\text{packet} \quad (\text{Total Opening Value: } ₹992.50)$$
-   - This assumption is recorded to complete the opening balance sheet in the ledger and does not affect any benchmark check (the benchmark verifies closing quantities, variances, invoice amounts, customer outstanding, and the cost per packet of the new production run).
-8. **Late Overheads & Run Cost Calculation:**
-   - When a production run completes (benchmark Step 3), the `PRODUCTION_OUTPUT` ledger row is valued at direct physical materials plus packaging cost only ($₹4,055.00$ for 188 packets $\implies ₹21.569149$/packet).
-   - Direct run overheads (labour ₹1,200, power/gas ₹600 added at benchmark Step 8) are recorded in `ProductionRunOverhead`.
-   - Comprehensive cost per packet ($₹31.14$) and profit margin ($₹18.86$) are computed on demand by `costingService.ts` absorbing direct overheads into good output packets without mutating past ledger rows.
-9. **Monthly Common Overhead Allocation:**
-   - Factory-wide common overheads not tied to an individual production run (e.g., rent, fixed factory administration) are allocated across products based on the total good packets produced in the calendar month (Tagged `Should`).
-   - Formula: $\text{OverheadPerPacket} = \frac{\text{TotalMonthlyCommonOverhead}}{\sum \text{GoodPacketsProducedInMonth}}$.
-10. **500 g Pack Size Demonstration (Invented Example):**
-   - The 500 g pack size specifications (80 pouches, 8 cartons holding 10 packets each, expected yield 80 packets per batch) is an **invented hypothetical example** to satisfy the interview defense requirement of "add a second pack size sharing the same BOM via data only", and is NOT a benchmark scenario fact. The benchmark scenario strictly uses Murukku 200 g.
+1. **Append-Only Stock Ledger:**
+   - Inventory is tracked strictly via `StockMovement`. Direct manual edits or SQL `UPDATE` / `DELETE` operations are permanently blocked by a PostgreSQL database trigger (`trg_protect_stock_movements`).
+   - Balance is computed dynamically as $\sum(\text{signedQuantity})$.
+   - Opening balances are initialized via `OPENING` ledger movements, never mutable columns.
+2. **Moving Weighted-Average Costing (WAC):**
+   - Valuation method: Moving weighted-average cost.
+   - On raw or packaging material receipt:
+     $$\text{New WAC} = \frac{(\text{Existing Quantity} \times \text{Current WAC}) + (\text{Receipt Quantity} \times \text{Purchase Rate})}{\text{Existing Quantity} + \text{Receipt Quantity}}$$
+   - Raw material issues to production runs are valued at the moving average rate at the moment of issue.
+   - Unit rates are stored with 6 decimal places (`NUMERIC(14,6)`) to eliminate rounding drift across multi-step conversions.
+3. **Absorption of Defective Packaging Scrap:**
+   - Packaging damaged on the factory floor (e.g., burst pouches during heat-sealing) is recorded as `PRODUCTION_WASTAGE` in the ledger.
+   - Its monetary cost is fully absorbed into the good packets produced, ensuring cost per good packet reflects total production expenditure.
+4. **Finished Goods Valuation in Ledger vs Comprehensive Costing:**
+   - Finished goods ledger rows (`PRODUCTION_OUTPUT`) are valued strictly at **physical materials plus packaging consumed** (including scrap).
+   - Factory operating overheads (labour, fuel, electricity) logged after batch completion are tracked in `ProductionRunOverhead`.
+   - Comprehensive cost per packet (materials + direct overheads) is computed dynamically by the costing domain service (`src/domain/costing.ts`), ensuring historical ledger movements remain immutable while financial reporting reflects economic reality.
+5. **Overhead Allocation Rules:**
+   - **Direct batch overheads:** Labour wages and power/gas fuel entered against a specific production run are absorbed directly by that run's good packets:
+     $$\text{Cost Per Good Packet} = \frac{\text{Materials Cost} + \text{Direct Overheads}}{\text{Good Packets Produced}}$$
+   - **Common monthly overheads:** Fixed factory overheads not tied to a single run (e.g., factory rent, factory administration) are allocated across products based on the proportion of total good packets produced in that calendar month:
+     $$\text{Overhead Per Packet} = \frac{\text{Total Monthly Common Overhead}}{\sum \text{Good Packets Produced In Month}}$$
+6. **Variance Tolerances & Severity Rules:**
+   - Configurable tolerance threshold (default **3.00%**).
+   - Formulas:
+     $$\text{Consumption Variance \%} = \frac{\text{Actual} - \text{Planned}}{\text{Planned}} \times 100$$
+     $$\text{Yield Variance \%} = \frac{\text{Actual Output} - \text{Expected Output}}{\text{Expected Output}} \times 100$$
+   - A line is flagged **only** when $|\text{variance \%}| > 3.00\%$. An exact $3.00\%$ variance is classified as `NORMAL` (not flagged).
+   - Severity:
+     - $|\text{variance \%}| \le 3.00\% \implies$ `NORMAL` (within tolerance, unflagged).
+     - $3.00\% < |\text{variance \%}| \le 6.00\% \implies$ `WARNING` (flagged, yellow).
+     - $|\text{variance \%}| > 6.00\% \implies$ `CRITICAL` (flagged, red).
+7. **Extensibility for 500 g Pack Size (Data-Only):**
+   - The bulk recipe (flour, oil, spice mix) is defined at the `Product` level.
+   - A new pack size (e.g., Murukku 500 g) requires **zero code changes**: simply insert a new `ProductPackSize` record, its packaging BOM lines (500 g pouches, cartons), and expected packets per batch (80 packets).
 
-## 3. Sales, Orders & Customer Terms
-1. **Payment & Credit Terms:**
-   - Default assumption: net due upon receipt (no explicit credit terms), ageing buckets calculated strictly from invoice date (0–30, 31–60, 61–90, 90+ days).
-2. **Stock Reservation:**
-   - Order approval confirms price and quantity but does not lock physical stock.
-   - Stock check and row-level locking (`SELECT ... FOR UPDATE`) occur atomically during dispatch. If insufficient stock is available at dispatch, the transaction fails with an explicit error.
-3. **Salesman Isolation:**
-   - A salesman has access only to customers assigned to them and orders created by them.
-4. **Salesman Price Controls & Customer Price Overrides:**
-   - In mobile order entry, selling prices default to `ProductPackSize.sellingPrice`.
-   - If a customer-specific price is configured in `CustomerPrice` for that customer and SKU, it automatically overrides the master price (Tagged `Should`).
-   - The price field remains strictly read-only for the Salesman.
-   - Only the Admin has authority to edit quantities or prices during verification, and all edits are recorded in `AuditLog`.
-5. **Stock Shortage Handling:**
-   - In case of a stock shortage (e.g., Distributor B ordering 120 packets when only 88 are available), the Admin reduces the order line quantity to the available stock (88 packets) before approval.
-   - No backorder or waitlist is maintained.
-6. **Credit Note Stock Reversals & Default UI:**
-   - When an invoice is cancelled via a Credit Note, physical stock is reversed by default (`reverseStock: true`, Must) creating a `SALES_RETURN` ledger movement.
-   - In the Admin UI, the "Reverse Stock to Inventory" checkbox is checked by default.
-   - The Admin may switch off stock reversal (`reverseStock: false`) only by providing a mandatory written reason (e.g., goods destroyed/damaged in transit, Should).
+---
 
-## 4. Technical & Concurrency
-1. **Decimal Precision:**
-   - Postgres `NUMERIC`: Quantities stored with 3 decimal places (`NUMERIC(12,3)`), monetary amounts with 2 decimal places (`NUMERIC(12,2)`), unit costs/rates with 6 decimal places (`NUMERIC(14,6)`).
-   - Floating-point types (`float`, `double`) are strictly prohibited in calculation code.
-2. **Idempotency:**
-   - Every order submission and payment transaction includes a client-generated UUID idempotency key to prevent double submissions.
+## 3. Sales, Orders & Receivables
+1. **Payment & Credit Terms for Ageing:**
+   - Default assumption: Net due on invoice date (no extended credit terms).
+   - Invoices age strictly from `Invoice.invoiceDate` against the reporting date into four fixed buckets:
+     - `0–30 days`
+     - `31–60 days`
+     - `61–90 days`
+     - `90+ days`
+2. **Order Approval vs Physical Stock Reservation:**
+   - Order approval by Admin validates pricing, customer credit, and order quantities, but does not lock stock.
+   - Physical stock check and row-level locking (`SELECT ... FOR UPDATE`) occur atomically during **Dispatch**. If stock is insufficient, the dispatch transaction fails with `InsufficientStockError`.
+3. **Shortage Handling:**
+   - When an order exceeds available inventory (e.g., Distributor B ordering 120 pkts when 88 are in stock), the Admin reduces the order line quantity to match available stock (88 pkts) or rejects the order. No silent overdraw or negative balance is permitted.
+4. **Credit Note Reversal Default:**
+   - Cancelling an invoice generates an immutable `CreditNote`. By default, physical stock is returned to inventory (`reverseStock: true`), emitting a `SALES_RETURN` ledger row. Unchecking reversal requires a mandatory written reason.
+5. **Salesman Isolation:**
+   - Salesmen access only assigned customers and orders created by themselves. Server-side object-level checks prevent viewing other sales data even with direct IDs.
+
+---
+
+## 4. Technical, Concurrency & Security
+1. **Decimal Precision & Zero Floating-Point Arithmetic:**
+   - All arithmetic uses `decimal.js` and PostgreSQL `NUMERIC`:
+     - Quantities: `NUMERIC(12,3)` (3 decimal places, e.g. 40.000 kg).
+     - Currency / totals: `NUMERIC(12,2)` (2 decimal places, rounded half-up to paise).
+     - Unit rates / costs: `NUMERIC(14,6)` (6 decimal places, e.g. ₹43.125000/kg).
+   - JavaScript native `number` floating-point math is strictly prohibited in financial/inventory logic.
+2. **Request Idempotency:**
+   - Every order submission and payment transaction requires a client-generated UUID idempotency key enforced by unique database constraints to prevent double submissions on network retries.
+3. **Development Seed & Demo Password:**
+   - A single development password (`Password123!`) is hashed with bcrypt cost 10 and assigned across all 6 demo test accounts.
+   - Seeding and demo resets are guarded by `ALLOW_DEMO_SEED=true` and `ALLOW_DEMO_RESET=true` and are strictly rejected in `NODE_ENV=production`.
